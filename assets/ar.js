@@ -80,8 +80,17 @@ export class Sound{
   }
   string(f,at,v){const c=this.ctx,g=c.createGain();g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(v,at+.02);g.gain.exponentialRampToValueAtTime(.0008,at+5.2);g.connect(this.out);g.connect(this.wet);
     for(let k=1;k<=9;k++){const o=c.createOscillator(),a=c.createGain();o.frequency.value=f*k*(1+.0004*k);a.gain.setValueAtTime(.0001,at);a.gain.linearRampToValueAtTime(.55/Math.pow(k,1.05),at+.05+.09*k);a.gain.exponentialRampToValueAtTime(.0005,at+5.2-.35*k);o.connect(a).connect(g);o.start(at);o.stop(at+5.4)}}
-  bell(step=0,v=.12,delay=0){ if(!this.ctx)return; const s=[1,1.125,1.25,1.5,1.6667],c=this.ctx,at=c.currentTime+delay,f=this.sa*4*s[((step%5)+5)%5]*Math.pow(2,Math.floor(step/5));
-    [[1,1,3.2],[2.01,.45,2.1],[3.02,.2,1.3],[4.17,.12,.8]].forEach(([m,a,l])=>{const o=c.createOscillator(),g=c.createGain();o.frequency.value=f*m;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(v*a,at+.006);g.gain.exponentialRampToValueAtTime(.0004,at+l);o.connect(g);g.connect(this.out);g.connect(this.wet);o.start(at);o.stop(at+l+.1)})}
+  bell(step=0,v=.12,delay=0,pan=0){ if(!this.ctx)return; let bus=this.out; if(pan&&this.ctx.createStereoPanner){bus=this.ctx.createStereoPanner();bus.pan.value=pan;bus.connect(this.out)} const s=[1,1.125,1.25,1.5,1.6667],c=this.ctx,at=c.currentTime+delay,f=this.sa*4*s[((step%5)+5)%5]*Math.pow(2,Math.floor(step/5));
+    [[1,1,3.2],[2.01,.45,2.1],[3.02,.2,1.3],[4.17,.12,.8]].forEach(([m,a,l])=>{const o=c.createOscillator(),g=c.createGain();o.frequency.value=f*m;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(v*a,at+.006);g.gain.exponentialRampToValueAtTime(.0004,at+l);o.connect(g);g.connect(bus);g.connect(this.wet);o.start(at);o.stop(at+l+.1)})}
+  // wind, sea or rain, very quiet underneath
+  bed(kind,v=.1){ if(!this.ctx)return{set(){}}; const c=this.ctx,n=c.sampleRate*4,b=c.createBuffer(2,n,c.sampleRate); for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);let l=0;for(let i=0;i<n;i++){const w=Math.random()*2-1;l=(l+.02*w)/1.02;d[i]=kind==='rain'?w*.35:l*3.2} for(let i=0;i<4000;i++){const k=i/4000;d[i]=d[i]*k+d[n-4000+i]*(1-k)}}
+    const s=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain(),o=c.createOscillator(),od=c.createGain();s.buffer=b;s.loop=true;s.loopEnd=(n-4000)/c.sampleRate;f.type=kind==='rain'?'highpass':'lowpass';f.frequency.value=kind==='rain'?1800:kind==='sea'?620:380;g.gain.value=0;o.frequency.value=kind==='sea'?.13:.07;od.gain.value=kind==='rain'?0:v*.45;
+    s.connect(f).connect(g).connect(this.out);o.connect(od).connect(g.gain);s.start();o.start();g.gain.setTargetAtTime(v,c.currentTime,1.5);const h={set:(x,t=1.2)=>{g.gain.setTargetAtTime(x,c.currentTime,t);od.gain.setTargetAtTime(kind==='rain'?0:x*.45,c.currentTime,t)},stop:()=>{h.set(0,.5);setTimeout(()=>{try{s.stop();o.stop()}catch(e){}},3000)}};(this.beds||=[]).push(h);return h }
+  stopBeds(){(this.beds||[]).forEach(b=>b.stop());this.beds=[]}
+  // a sung vowel: 'a', 'u' or 'm'
+  sing(vowel,len=4,v=.16,step=0){ if(!this.ctx)return; const c=this.ctx,at=c.currentTime+.05,F={a:[[730,1],[1090,.5],[2440,.12]],u:[[320,1],[800,.28],[2200,.05]],m:[[250,1],[900,.05]]}[vowel],g=c.createGain(),f0=this.sa*Math.pow(2,step/12);
+    g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(v,at+len*.22);g.gain.setValueAtTime(v,at+len*.6);g.gain.linearRampToValueAtTime(0,at+len);g.connect(this.out);g.connect(this.wet);
+    for(const [m,a] of [[1,1],[1.004,.8],[.5,.9],[1.5,.22]]){const o=c.createOscillator(),q=c.createGain(),l=c.createOscillator(),lg=c.createGain();o.type='sawtooth';o.frequency.value=f0*m;l.frequency.value=4.6+m;lg.gain.value=f0*m*.004;l.connect(lg).connect(o.frequency);q.gain.value=a*.4;o.connect(q);for(const [hz,k] of F){const b=c.createBiquadFilter(),x=c.createGain();b.type='bandpass';b.frequency.value=hz;b.Q.value=7;x.gain.value=k*2.2;q.connect(b).connect(x).connect(g)}o.start(at);l.start(at);o.stop(at+len+.1);l.stop(at+len+.1)} }
   mute(m){this.muted=m;if(this.ctx){this.ctx.resume();this.out.gain.cancelScheduledValues(this.ctx.currentTime);this.out.gain.setTargetAtTime(m?0:.8,this.ctx.currentTime,.15)}}
 }
 
@@ -96,7 +105,7 @@ function roomLight(video,stage,plateImage){
     if(r[0].length<5)return;const m=r.map(l=>clamp(l.sort((a,b)=>a-b)[l.length>>1],.18,1.15));goal.setRGB(...m,THREE.LinearSRGBColorSpace)}}}
 
 // ---- the experience --------------------------------------------------------------------------------
-export async function experience({title,intro,poster,target,build}){
+export async function experience({title,intro,poster,target,build,world,marks=[[0,1],[.02,.40]]}){
   document.body.className='ar'; document.body.textContent='';
   const stage=$('<div id="stage"></div>');
   const ui=$(`<main><section class="intro"><img alt="" src="${base+poster}"><h1></h1><p class="say"></p><button class="btn" type="button">Open the camera</button><button class="link" type="button">See it without the camera</button></section>
@@ -109,10 +118,16 @@ export async function experience({title,intro,poster,target,build}){
   const [camBtn,seeBtn]=introEl.querySelectorAll('button');
   const sound=new Sound(), clock=new THREE.Clock();
   const say=(el)=>t=>{ if(t){el.textContent=t;el.classList.remove('gone')} else el.classList.add('gone') };
-  const api={THREE,sound,hint:say(pill),line:say(line),again(label,fn){ if(!label){again.classList.add('gone');return} const b=again.firstElementChild; b.textContent=label; again.classList.remove('gone'); b.onclick=e=>{e.stopPropagation();again.classList.add('gone');fn()} }};
+  const api={THREE,sound,hint:say(pill),line:t=>{if(t)pill.classList.add('gone');say(line)(t)},again(label,fn){ if(!label){again.classList.add('gone');return} const b=again.firstElementChild; b.textContent=label; again.classList.remove('gone'); b.onclick=e=>{e.stopPropagation();again.classList.add('gone');fn()} }};
   soundBtn.onclick=e=>{e.stopPropagation();const on=soundBtn.getAttribute('aria-pressed')!=='true';soundBtn.setAttribute('aria-pressed',on);sound.mute(!on)};
   const ready=build(api); ready.catch(()=>{});     // start loading pictures at once
-  let mode=null;
+  let mode=null, look=null, wmod=null, halt=()=>{}, busy=false;
+  const worldReady=world?import('./world.js').then(async m=>{wmod=m;return world(api)}):null; worldReady?.catch(()=>{});
+  const motion=async()=>{ if(!world)return; try{const D=window.DeviceOrientationEvent; if(D?.requestPermission)await D.requestPermission(); document.fonts?.load?.('40px Fondamento')}catch(e){} worldReady.then(()=>{look||=new wmod.Look(document.body)}).catch(()=>{}) };
+  // step through the painting: the world spreads out from the flame until it is all around you
+  api.transport=async(at)=>{ if(busy||!world)return false; busy=true; let w; try{w=await worldReady}catch(e){busy=false;return false} if(!look)look=new wmod.Look(document.body); api.world=w; api.look=look;
+    const view=wmod.openWorld({stage,ui,world:w,look,at,onCovered:()=>halt(true)}); api.leave=()=>{ sound.stopBeds(); halt(false); view.close(); busy=false; api.line('');api.hint('');scene_().start(mode==='ar'?'ar':'screen') }; return true };
+  let current=null; const scene_=()=>current;
 
   const begin=async()=>{ introEl.classList.add('gone'); introEl.inert=true; soundBtn.hidden=false; };
   const loop=(scene,root)=>{ const dt=Math.min(clock.getDelta(),.05); for(const f of flames)f.material.uniforms.t.value=clock.elapsedTime; scene.update(dt,clock.elapsedTime,root) };
@@ -120,44 +135,45 @@ export async function experience({title,intro,poster,target,build}){
 
   async function onScreen(note){
     if(mode==='screen')return; mode='screen'; stage.textContent='';
-    let scene; try{scene=await ready}catch(e){return fail()}
+    let scene; try{scene=current=await ready}catch(e){return fail()}
     const r=new THREE.WebGLRenderer({antialias:true,alpha:true}); r.setPixelRatio(Math.min(devicePixelRatio,2)); stage.append(r.domElement);
-    const cam=new THREE.PerspectiveCamera(36,1,.01,30), world=new THREE.Scene(), root=new THREE.Group(); root.add(scene.object); world.add(root); scene.object.visible=true;
+    const cam=new THREE.PerspectiveCamera(36,1,.01,30), wld=new THREE.Scene(), root=new THREE.Group(); root.add(scene.object); scene.object.position.y=0; wld.add(root); scene.object.visible=true;
     let far=3,near=1.6,low=0; const size=()=>{const w=stage.clientWidth,h=stage.clientHeight;r.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();const t=Math.tan(cam.fov*Math.PI/360);far=Math.max(1.56/2/t,1.04/2/t/cam.aspect);near=Math.max(.80/2/t,.76/2/t/cam.aspect);low=Math.max(scene.centre??-.35,-.75+near*t*.97)}; size(); addEventListener('resize',size);
     const look={x:0,y:0,tx:0,ty:0}; stage.addEventListener('pointermove',e=>{look.tx=(e.clientX/innerWidth-.5);look.ty=(e.clientY/innerHeight-.5)});
     addEventListener('deviceorientation',e=>{if(e.gamma!=null){look.tx=clamp(e.gamma/50,-.5,.5);look.ty=clamp((e.beta-50)/60,-.5,.5)}});
     const calm=matchMedia('(prefers-reduced-motion: reduce)').matches; let z=0;
-    api.hint(note||''); taps(scene); scene.start('screen'); begin();
-    r.setAnimationLoop(()=>{ const s=clamp(((scene.focus??1)-z)*.02,-.01,.01); z+=s; const k=ease(z), d=far+(near-far)*k; look.x+=(look.tx-look.x)*.05; look.y+=(look.ty-look.y)*.05;
+    halt=p=>r.setAnimationLoop(p?null:draw); api.hint(note||''); taps(scene); scene.start('screen'); begin();
+    const draw=()=>{ const s=clamp(((scene.focus??1)-z)*.02,-.01,.01); z+=s; const k=ease(z), d=far+(near-far)*k; look.x+=(look.tx-look.x)*.05; look.y+=(look.ty-look.y)*.05;
       const sway=calm?0:Math.sin(clock.elapsedTime*.35)*.05, ax=(look.x*.7+sway)*k, ay=(-look.y*.35)*k, cy=low*k, cx=(scene.centreX??0)*k;
-      cam.position.set(cx+Math.sin(ax)*d,cy+Math.sin(ay)*d,Math.cos(ax)*Math.cos(ay)*d); cam.lookAt(cx,cy,0); root.updateMatrixWorld(); loop(scene,{root,cam}); r.render(world,cam) });
+      cam.position.set(cx+Math.sin(ax)*d,cy+Math.sin(ay)*d,Math.cos(ax)*Math.cos(ay)*d); cam.lookAt(cx,cy,0); root.updateMatrixWorld(); loop(scene,{root,cam}); r.render(wld,cam) }; r.setAnimationLoop(draw);
   }
   function fail(){ api.hint('This painting could not load. Please check your connection and try again.'); begin() }
 
   async function onPoster(){
-    if(mode)return; mode='ar'; camBtn.disabled=true; camBtn.textContent='Opening…'; sound.start();
+    if(mode)return; mode='ar'; camBtn.disabled=true; camBtn.textContent='Opening…'; sound.start(); await motion();
     let mar,scene;
     try{
-      const [{MindARThree},s]=await Promise.all([import('./vendor/mindar-image-three.prod.js'),ready]); scene=s;
+      const [{MindARThree},s]=await Promise.all([import('./vendor/mindar-image-three.prod.js'),ready]); scene=current=s;
       mar=new MindARThree({container:stage,imageTargetSrc:base+target,uiLoading:'no',uiScanning:'no',uiError:'no',filterMinCF:.001,filterBeta:1000,warmupTolerance:3,missTolerance:12});
-      mar.renderer.setPixelRatio(Math.min(devicePixelRatio,2)); const anchor=mar.addAnchor(0); await mar.start();
+      mar.renderer.setPixelRatio(Math.min(devicePixelRatio,2)); const anchors=marks.map((_,i)=>mar.addAnchor(i)); let anchor=anchors[0]; await mar.start();
       const root=new THREE.Group(); root.matrixAutoUpdate=true; root.visible=false; root.add(scene.object); scene.object.visible=true; mar.scene.add(root);
-      const p=new THREE.Vector3(),qt=new THREE.Quaternion(),sc=new THREE.Vector3(); let seen=false,first=true,slow,lit=0,light=null; const tint=new THREE.Color(1,1,1);
+      const p=new THREE.Vector3(),qt=new THREE.Quaternion(),sc=new THREE.Vector3(); let seen=false,first=true,slow,jump=false,lit=0,light=null; const tint=new THREE.Color(1,1,1);
       const lookFor=()=>{api.hint('Hold the whole painting in view');slow=setTimeout(()=>{ if(!seen)api.again('Watch it here instead',()=>{ try{mar.renderer.setAnimationLoop(null);mar.stop()}catch(e){} root.remove(scene.object); onScreen() }) },14000)};
       begin(); lookFor();
-      anchor.onTargetFound=()=>{seen=true;clearTimeout(slow);if(first){api.again();api.hint('')} else if(api.lost){api.hint(api.before||'')} api.lost=false};
-      anchor.onTargetLost=()=>{seen=false;api.lost=true;setTimeout(()=>{if(!seen&&scene.anchored?.()){api.hint('Point your phone back at the painting')}},2500)};
+      anchors.forEach((A,i)=>{A.onTargetFound=()=>{anchor=A;scene.object.position.y=-ASPECT*(.5-(marks[i][0]+marks[i][1])/2);seen=true;jump=true;clearTimeout(slow);if(first){api.again();api.hint('')} else if(api.lost){api.hint(api.before||'')} api.lost=false};
+      A.onTargetLost=()=>{if(anchor!==A)return;seen=false;api.lost=true;setTimeout(()=>{if(!seen&&scene.anchored?.()){api.hint('Point your phone back at the painting')}},2500)}});
       taps({tap:e=>{if(!first)scene.tap(e)}});
       clock.getDelta();
-      mar.renderer.setAnimationLoop(()=>{
-        if(seen){ anchor.group.matrix.decompose(p,qt,sc); if(first){root.position.copy(p);root.quaternion.copy(qt);root.scale.copy(sc);root.visible=true;first=false;scene.start('ar')} else {root.position.lerp(p,.35);root.quaternion.slerp(qt,.35);root.scale.lerp(sc,.35)} }
+      halt=p=>{ if(p){mar.controller?.stopProcessVideo?.();mar.renderer.setAnimationLoop(null)} else {mar.controller?.processVideo?.(mar.video);mar.renderer.setAnimationLoop(draw)} };
+      const draw=()=>{
+        if(seen){ anchor.group.matrix.decompose(p,qt,sc); if(first){root.position.copy(p);root.quaternion.copy(qt);root.scale.copy(sc);root.visible=true;first=false;scene.start('ar')} else if(jump){root.position.copy(p);root.quaternion.copy(qt);root.scale.copy(sc);jump=false} else {root.position.lerp(p,.35);root.quaternion.slerp(qt,.35);root.scale.lerp(sc,.35)} }
         root.updateMatrixWorld(); if(seen&&!first&&scene.tint){ light||=roomLight(mar.video,stage,scene.plate.material.map.image); if(performance.now()-lit>400){const jump=lit===0;lit=performance.now();light.read(root,mar.camera);if(jump)tint.copy(light.goal)} tint.lerp(light.goal,.05); scene.tint(tint) }
         if(!first)loop(scene,{root,cam:mar.camera}); mar.renderer.render(mar.scene,mar.camera);
-      });
+      }; mar.renderer.setAnimationLoop(draw);
       window.__ar={mar,root,get seen(){return seen}};
     }catch(e){ console.warn('camera view unavailable',e); mode=null; onScreen('') }
   }
   camBtn.onclick=onPoster;
-  seeBtn.onclick=()=>{sound.start();onScreen()};
+  seeBtn.onclick=async()=>{sound.start();await motion();onScreen()};
   if(!navigator.mediaDevices?.getUserMedia){camBtn.hidden=true;seeBtn.className='btn';seeBtn.textContent='Wake the painting'}
 }
