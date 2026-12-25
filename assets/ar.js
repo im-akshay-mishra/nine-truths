@@ -104,8 +104,37 @@ function roomLight(video,stage,plateImage){
       const a=(j*96+i)*4,q=(Math.floor((ASPECT/2-y)/ASPECT*96)*64+Math.floor((u+.5)*64))*4;for(let n=0;n<3;n++)r[n].push(lin(d[a+n])/Math.max(.05,lin(ref[q+n])))}
     if(r[0].length<5)return;const m=r.map(l=>clamp(l.sort((a,b)=>a-b)[l.length>>1],.18,1.15));goal.setRGB(...m,THREE.LinearSRGBColorSpace)}}}
 
+// ---- from a bookmark -------------------------------------------------------------------------------
+// Scan the back, and the painting from the front is already on the phone. One touch, and its world opens. No camera, nothing to line up.
+const CARDS={"welcome": {"at": [0.448, 0.854], "live": "Notice what awakens in you."}, "lamps": {"at": [0.456, 0.745], "live": "Name one thing in your life that is already enough."}, "pearl": {"at": [0.519, 0.856], "live": "Ask yourself, “What is my life for?”"}, "wave": {"at": [0.408, 0.78], "live": "Sit still for one minute. Which “I am…” has been holding you back?"}, "lotus": {"at": [0.653, 0.715], "live": "Do one thing well, without asking how it will turn out."}, "boat": {"at": [0.461, 0.796], "live": "From illusion to truth. From confusion to clarity."}, "steps": {"at": [0.5, 0.935], "live": "Choose one line, and keep it for a week."}, "everyone": {"at": [0.5, 0.914], "live": "Greet someone you have never met, as if you were meeting yourself."}, "petals": {"at": [0.49, 0.741], "live": "Do one kind thing today, and tell no one."}, "om": {"at": [0.5, 0.803], "live": "Take three slow breaths, one for each peace."}};
+const SOUND='<button class="sound" type="button" aria-label="Sound" aria-pressed="true" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="waves" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="cross" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>';
+async function card({title,name,world}){
+  const K=CARDS[name]||{at:[.5,.7],live:''},AR=1080/1960; document.body.className='ar'; document.body.textContent='';
+  const stage=$('<div id="stage"></div>'),art=$(`<div class="art"><img alt="" src="${base+name}/card.jpg"><button class="touch" type="button" tabindex="-1" aria-hidden="true"></button></div>`);stage.append(art);
+  const ui=$(`<main><section class="card"><h1></h1><p class="say" role="status"></p><button class="btn" type="button">Step inside</button></section>
+   <div class="pill gone" role="status" aria-live="polite"></div><div class="line gone" role="status" aria-live="polite"></div><div class="again gone"><button class="btn" type="button"></button></div>${SOUND}</main>`);
+  document.body.append(stage,ui);
+  const q=s=>ui.querySelector(s),panel=q('.card'),pill=q('.pill'),line=q('.line'),again=q('.again'),soundBtn=q('.sound'),step=panel.querySelector('.btn'),say=panel.querySelector('.say'),touch=art.querySelector('.touch'),FIRST='Turn your sound on, step inside, and look all around you.';
+  q('h1').textContent=title;say.textContent=FIRST;
+  const sound=new Sound(),show=el=>t=>{if(t){el.textContent=t;el.classList.remove('gone')}else el.classList.add('gone')};
+  const api={THREE,sound,hint:show(pill),line:t=>{if(t)pill.classList.add('gone');show(line)(t)},transport:async()=>false,again(label,fn){if(!label){again.classList.add('gone');return}const b=again.firstElementChild;b.textContent='Come back';again.classList.remove('gone');b.onclick=e=>{e.stopPropagation();again.classList.add('gone');fn()}}};
+  soundBtn.onclick=e=>{e.stopPropagation();const on=soundBtn.getAttribute('aria-pressed')!=='true';soundBtn.setAttribute('aria-pressed',on);sound.mute(!on)};
+  // where the lamp, the shell, the boat... sits on this screen
+  const spot=()=>{const b=art.getBoundingClientRect(),w=Math.max(b.width,b.height*AR),h=w/AR;return[b.left+(b.width-w)/2+K.at[0]*w,b.top+b.height-h+K.at[1]*h]};
+  const place=()=>{const b=art.getBoundingClientRect(),[x,y]=spot();touch.style.left=x-b.left+'px';touch.style.top=y-b.top+'px'};place();addEventListener('resize',place);
+  let wmod,busy=false,look=null;const load=()=>import('./world.js').then(m=>{wmod=m;return world(api)});let ready=load();ready.catch(()=>{});
+  const enter=async()=>{ if(busy)return;busy=true;step.disabled=true;step.textContent='Opening…';sound.start();
+    try{const D=window.DeviceOrientationEvent;if(D?.requestPermission)await D.requestPermission()}catch(e){}
+    let w;try{w=await ready}catch(e){console.warn(e);ready=load();ready.catch(()=>{});busy=false;step.disabled=false;step.textContent='Try again';say.textContent='This world could not open. Please check your connection and try again.';return}
+    look||=new wmod.Look(document.body);api.world=w;api.look=look;sound.bell(4,.14);panel.classList.add('gone');panel.inert=true;soundBtn.hidden=false;art.classList.add('open');const [x,y]=spot();
+    const view=wmod.openWorld({stage,ui,world:w,look,at:[clamp(x/innerWidth),clamp(y/innerHeight)],onCovered(){art.style.visibility='hidden'}});
+    api.leave=()=>{sound.stopBeds();art.style.visibility='';art.classList.remove('open');view.close();api.line('');api.hint('');say.textContent=K.live;panel.classList.add('done');step.textContent='Step inside again';step.disabled=false;panel.inert=false;panel.classList.remove('gone');busy=false} };
+  step.onclick=enter;touch.onclick=enter;
+}
+
 // ---- the experience --------------------------------------------------------------------------------
 export async function experience({title,intro,poster,target,build,world,marks=[[0,1],[.02,.40]]}){
+  if(world&&!new URLSearchParams(location.search).has('poster'))return card({title,name:poster.split('/')[0],world});   // from a bookmark. add ?poster to the address for the old wall-poster camera
   document.body.className='ar'; document.body.textContent='';
   const stage=$('<div id="stage"></div>');
   const ui=$(`<main><section class="intro"><img alt="" src="${base+poster}"><h1></h1><p class="say"></p><button class="btn" type="button">Open the camera</button><button class="link" type="button">See it without the camera</button></section>
@@ -175,5 +204,6 @@ export async function experience({title,intro,poster,target,build,world,marks=[[
   }
   camBtn.onclick=onPoster;
   seeBtn.onclick=async()=>{sound.start();await motion();onScreen()};
-  if(!navigator.mediaDevices?.getUserMedia){camBtn.hidden=true;seeBtn.className='btn';seeBtn.textContent='Wake the painting'}
+  if(!navigator.mediaDevices?.getUserMedia){
+    camBtn.hidden=true;seeBtn.className='btn';seeBtn.textContent='Wake the painting'}
 }
